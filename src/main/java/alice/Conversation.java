@@ -1,6 +1,8 @@
 package alice;
 
-import com.anthropic.models.messages.MessageParam;
+import dev.langchain4j.data.message.AiMessage;
+import dev.langchain4j.data.message.ChatMessage;
+import dev.langchain4j.data.message.UserMessage;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -12,7 +14,9 @@ import java.util.concurrent.CompletableFuture;
 public class Conversation {
     private static final int MAX_MESSAGES = Integer.parseInt(ClaudeService.env("HISTORY_MAX_MESSAGES", "40"));
 
-    final List<MessageParam> history = new ArrayList<>();
+    final List<ChatMessage> history = new ArrayList<>();
+    /** Модель ответа, выбранная пользователем; null — модель по умолчанию. Сброс контекста выбор не трогает. */
+    Provider provider;
     /** Ответ, который ещё генерируется. */
     CompletableFuture<String> pending;
     /** Непрочитанные куски длинного ответа (Алиса принимает до 1024 символов за раз). */
@@ -21,16 +25,16 @@ public class Conversation {
     int generation;
 
     void addUser(String text) {
-        history.add(MessageParam.ofUser(text));
+        history.add(UserMessage.from(text));
         trim();
     }
 
     void addAssistant(String text) {
-        history.add(MessageParam.ofAssistant(text));
+        history.add(AiMessage.from(text));
         trim();
     }
 
-    List<MessageParam> snapshot() {
+    List<ChatMessage> snapshot() {
         return List.copyOf(history);
     }
 
@@ -46,7 +50,7 @@ public class Conversation {
             history.remove(0);
         }
         // История должна начинаться с реплики пользователя.
-        while (!history.isEmpty() && !MessageParam.Role.USER.equals(history.get(0).role())) {
+        while (!history.isEmpty() && !(history.get(0) instanceof UserMessage)) {
             history.remove(0);
         }
     }
