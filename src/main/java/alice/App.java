@@ -18,7 +18,9 @@ public class App {
     public static void main(String[] args) throws IOException {
         int port = Integer.parseInt(ClaudeService.env("PORT", "8080"));
         String skillId = System.getenv("ALICE_SKILL_ID"); // опционально: принимать запросы только от своего навыка
-        AliceHandler handler = new AliceHandler(new ClaudeService());
+        var models = Models.fromEnv();
+        Provider defaultProvider = Models.defaultProvider(models);
+        AliceHandler handler = new AliceHandler(models, defaultProvider);
 
         HttpServer server = HttpServer.create(new InetSocketAddress(port), 0);
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
@@ -41,7 +43,7 @@ public class App {
                         session.path("application").path("application_id").asText(""),
                         session.path("session_id").asText("anonymous"));
 
-                String text = handler.handle(
+                AliceHandler.Answer answer = handler.handle(
                         userKey,
                         req.path("request").path("command").asText(""),
                         req.path("request").path("original_utterance").asText(""),
@@ -49,7 +51,10 @@ public class App {
 
                 ObjectNode resp = JSON.createObjectNode();
                 ObjectNode r = resp.putObject("response");
-                r.put("text", text);
+                r.put("text", answer.text());
+                if (answer.tts() != null) {
+                    r.put("tts", answer.tts());
+                }
                 r.put("end_session", false);
                 resp.put("version", req.path("version").asText("1.0"));
                 send(ex, 200, JSON.writeValueAsString(resp));
@@ -60,7 +65,7 @@ public class App {
         });
 
         server.start();
-        System.out.println("Listening on :" + port);
+        System.out.println("Listening on :" + port + ", models: " + models.keySet() + ", default: " + defaultProvider);
     }
 
     private static String firstNonBlank(String... values) {
