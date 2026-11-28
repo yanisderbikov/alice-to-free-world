@@ -1,8 +1,8 @@
 package alice;
 
-import dev.langchain4j.model.openai.OpenAiChatModel;
+import dev.langchain4j.model.chat.ChatModel;
+import dev.langchain4j.model.openai.OpenAiResponsesChatModel;
 
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -40,13 +40,16 @@ final class Models {
                 .orElseGet(() -> models.keySet().iterator().next());
     }
 
-    private static OpenAiChatModel openAiModel() {
-        var builder = OpenAiChatModel.builder()
+    /**
+     * Responses API, а не Chat Completions: актуальные модели OpenAI не принимают
+     * инструменты вместе с reasoning_effort через /v1/chat/completions.
+     */
+    private static ChatModel openAiModel() {
+        var builder = OpenAiResponsesChatModel.builder()
                 .apiKey(System.getenv("OPENAI_API_KEY"))
-                .modelName(ClaudeService.env("OPENAI_MODEL", "gpt-6.2-sol"))
-                .maxCompletionTokens(Integer.parseInt(ClaudeService.env("OPENAI_MAX_TOKENS", "4000")))
-                .reasoningEffort(ClaudeService.env("OPENAI_EFFORT", "low"))
-                .timeout(Duration.ofSeconds(120));
+                .modelName(ClaudeService.env("OPENAI_MODEL", "gpt-6-luna"))
+                .maxOutputTokens(Integer.parseInt(ClaudeService.env("OPENAI_MAX_TOKENS", "4000")))
+                .reasoningEffort(ClaudeService.env("OPENAI_EFFORT", "low"));
         String baseUrl = ClaudeService.env("OPENAI_BASE_URL", null);
         if (baseUrl != null) {
             builder.baseUrl(baseUrl);

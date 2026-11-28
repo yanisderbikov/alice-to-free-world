@@ -10,6 +10,7 @@ import dev.langchain4j.data.message.ToolExecutionResultMessage;
 import dev.langchain4j.model.anthropic.AnthropicChatModel;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
+import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.service.tool.DefaultToolExecutor;
 
 import java.time.Duration;
@@ -44,6 +45,8 @@ public class ClaudeService {
     private static final int MAX_TOOL_ROUNDS = 8;
 
     private final ChatModel model;
+    /** Как называть модель в логах. */
+    private final String label;
     /** Имя инструмента → объект, у которого его вызывать. */
     private final Map<String, Object> toolOwners = new HashMap<>();
     private final List<ToolSpecification> toolSpecifications = new ArrayList<>();
@@ -63,6 +66,7 @@ public class ClaudeService {
      */
     ClaudeService(ChatModel model, Provider self, List<Object> tools) {
         this.model = model;
+        this.label = self == null ? "model" : self.title;
         StringBuilder prompt = new StringBuilder(SYSTEM_PROMPT);
         for (Object owner : tools) {
             for (ToolSpecification spec : ToolSpecifications.toolSpecificationsFrom(owner)) {
@@ -100,17 +104,31 @@ public class ClaudeService {
             if (!toolSpecifications.isEmpty()) {
                 request.toolSpecifications(toolSpecifications);
             }
-            AiMessage answer = model.chat(request.build()).aiMessage();
+            long started = System.nanoTime();
+            ChatResponse response = model.chat(request.build());
+            AiMessage answer = response.aiMessage();
+            Log.info(label + ": круг " + (round + 1) + ", " + (System.nanoTime() - started) / 1_000_000 + " мс, модель "
+                    + response.modelName() + ", завершение " + response.finishReason() + ", токены " + tokens(response)
+                    + (answer.hasToolExecutionRequests() ? ", вызовов инструментов: " + answer.toolExecutionRequests().size() : ""));
 
             if (!answer.hasToolExecutionRequests()) {
                 String text = answer.text() == null ? "" : answer.text().trim();
                 return text.isEmpty() ? "Мне нечего на это ответить." : text;
             }
             messages.add(answer);
+            boolean onlySwitch = true;
+            String lastResult = "";
             for (ToolExecutionRequest call : answer.toolExecutionRequests()) {
-                messages.add(ToolExecutionResultMessage.from(call, execute(call)));
+                lastResult = execute(call);
+                messages.add(ToolExecutionResultMessage.from(call, lastResult));
+                onlySwitch &= ModelSwitchTool.NAME.equals(call.name());
+            }
+            if (onlySwitch) {
+                // Результат setModel — готовая фраза для пользователя: второй круг к модели не нужен, так смена модели вдвое быстрее.
+                return lastResult;
             }
         }
+        Log.info(label + ": исчерпан предел кругов с инструментами (" + MAX_TOOL_ROUNDS + ")");
         return "Не получилось собрать данные для ответа. Попробуйте спросить ещё раз.";
     }
 
@@ -121,12 +139,21 @@ public class ClaudeService {
                 return "Ошибка: неизвестный инструмент " + call.name();
             }
             String result = new DefaultToolExecutor(owner, call).execute(call, null);
-            System.out.println("Tool " + call.name() + " " + call.arguments() + " -> " + abbreviate(result));
+            Log.info(label + ": инструмент " + call.name() + " " + oneLine(call.arguments()) + " -> " + abbreviate(result));
             return result;
         } catch (Exception e) {
-            System.err.println("Tool " + call.name() + " failed: " + e);
+            Log.error(label + ": инструмент " + call.name() + " " + oneLine(call.arguments()) + " упал", e);
             return "Ошибка: " + e.getMessage();
         }
+    }
+
+    private static String tokens(ChatResponse response) {
+        var usage = response.tokenUsage();
+        return usage == null ? "?" : "вход " + usage.inputTokenCount() + " / выход " + usage.outputTokenCount();
+    }
+
+    private static String oneLine(String s) {
+        return s == null ? "" : s.replaceAll("\\s+", " ");
     }
 
     private static String abbreviate(String s) {

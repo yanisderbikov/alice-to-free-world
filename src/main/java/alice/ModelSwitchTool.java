@@ -11,9 +11,12 @@ import dev.langchain4j.agent.tool.Tool;
 public class ModelSwitchTool {
 
     interface Switcher {
-        /** @return текст результата для модели */
+        /** @return готовая фраза, которую навык произнесёт пользователю */
         String switchTo(Provider target);
     }
+
+    /** Имя инструмента — совпадает с именем метода {@link #setModel}. */
+    static final String NAME = "setModel";
 
     static final ThreadLocal<Switcher> CURRENT = new ThreadLocal<>();
 
@@ -21,7 +24,7 @@ public class ModelSwitchTool {
         return """
                 Модель ответа:
                 - Сейчас пользователю отвечаешь ты, модель %s. Часть предыдущих ответов в разговоре могла дать другая модель — это нормально.
-                - Если пользователь просит сменить модель ответа («поставь модель чат гпт», «отвечай как клод», «переключись на джипити»), вызови setModel и затем одной короткой фразой подтверди результат.
+                - Если пользователь просит сменить модель ответа («поставь модель чат гпт», «отвечай как клод», «переключись на джипити»), вызови setModel и больше ничего не пиши: результат пользователю сообщит сам навык.
                 - Если пользователь просто спрашивает о моделях и не просит переключиться, setModel не вызывай.
                 """.formatted(self.title);
     }
@@ -32,11 +35,11 @@ public class ModelSwitchTool {
             String model) {
         var target = Provider.byId(model);
         if (target.isEmpty()) {
-            return "Ошибка: неизвестная модель «" + model + "». Доступны: claude, chatgpt.";
+            return "Не знаю модель «" + model + "». Можно выбрать Claude или ChatGPT.";
         }
         Switcher switcher = CURRENT.get();
         if (switcher == null) {
-            return "Ошибка: сейчас переключить модель нельзя.";
+            return "Сейчас переключить модель не получилось.";
         }
         return switcher.switchTo(target.get());
     }

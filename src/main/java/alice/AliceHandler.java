@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
@@ -51,6 +52,16 @@ public class AliceHandler {
         if ("ping".equals(normalize(utterance))) {
             return Answer.of("pong");
         }
+        String who = userKey.length() > 8 ? userKey.substring(0, 8) : userKey;
+        long started = System.nanoTime();
+        Log.info(who + " <- «" + (utterance == null || utterance.isBlank() ? command : utterance) + "»"
+                + (newSession ? " (новая сессия)" : ""));
+        Answer answer = respond(who, userKey, command, utterance, newSession);
+        Log.info(who + " -> за " + (System.nanoTime() - started) / 1_000_000 + " мс: " + answer.text());
+        return answer;
+    }
+
+    private Answer respond(String who, String userKey, String command, String utterance, boolean newSession) {
         String cmd = normalize(command);
 
         Conversation conv = conversations.computeIfAbsent(userKey, k -> new Conversation());
@@ -66,18 +77,24 @@ public class AliceHandler {
             }
             if (RESET.contains(cmd)) {
                 conv.reset();
+                Log.info(who + ": контекст сброшен");
                 return Answer.of("Хорошо, начинаем разговор с чистого листа.");
             }
-            if (conv.pending != null) {
-                future = conv.pending;
+            String question = utterance == null || utterance.isBlank() ? command : utterance;
+            if (conv.pending != null && CONTINUE.contains(cmd)) {
+                future = conv.pending; // «ну что» — ждём уже заданный вопрос
                 checkIn = true;
+            } else if (conv.pending != null) {
+                // Новый вопрос, пока прошлый ответ ещё не прозвучал: не теряем его, а ставим в очередь.
+                Log.info(who + ": прошлый ответ ещё не прозвучал, новый вопрос поставлен за ним в очередь");
+                future = conv.pending = enqueue(who, conv, conv.pending, question);
+                checkIn = false;
             } else if (!conv.chunks.isEmpty() && CONTINUE.contains(cmd)) {
                 return Answer.of(nextChunk(conv));
             } else {
                 conv.chunks.clear();
-                String question = utterance == null || utterance.isBlank() ? command : utterance;
                 conv.addUser(question);
-                future = startAsk(conv);
+                future = conv.pending = ask(who, conv);
                 checkIn = false;
             }
         }
@@ -91,9 +108,13 @@ public class AliceHandler {
                 conv.pending = null;
                 conv.chunks.clear();
                 conv.chunks.addAll(split(cleanForSpeech(answer)));
+                if (conv.chunks.size() > 1) {
+                    Log.info(who + ": ответ длинный, разбит на частей: " + conv.chunks.size());
+                }
                 return Answer.of(nextChunk(conv));
             }
         } catch (TimeoutException e) {
+            Log.info(who + ": модель не уложилась в " + waitMs + " мс, просим подождать");
             return thinking(checkIn ? "Ещё думаю над вашим вопросом." : "Хороший вопрос, дайте подумать.");
         } catch (InterruptedException | ExecutionException e) {
             synchronized (conv) {
@@ -101,7 +122,7 @@ public class AliceHandler {
                     conv.pending = null;
                 }
             }
-            System.err.println("Model error for " + userKey + ": " + e);
+            Log.error(who + ": модель не ответила", e);
             return Answer.of("Не получилось получить ответ. Попробуйте спросить ещё раз.");
         }
     }
@@ -120,52 +141,80 @@ public class AliceHandler {
         return conv.provider != null && models.containsKey(conv.provider) ? conv.provider : defaultProvider;
     }
 
-    /** Вызывается инструментом setModel из потока, в котором думает модель. @return результат для модели */
-    private String switchModel(Conversation conv, int generation, Provider target) {
+    /** Вызывается инструментом setModel из потока, в котором думает модель. @return фраза для пользователя */
+    private String switchModel(String who, Conversation conv, int generation, Provider target) {
         synchronized (conv) {
             if (conv.generation != generation) {
-                return "Ошибка: разговор уже сброшен, модель не переключена.";
+                return "Разговор уже сброшен, модель не переключена.";
             }
             Provider current = providerOf(conv);
             if (!models.containsKey(target)) {
-                return "Ошибка: модель " + target.title + " не настроена на сервере (не задан ключ API). "
-                        + "По-прежнему отвечает " + current.title + ".";
+                Log.info(who + ": просили модель " + target.title + ", но для неё не задан ключ API");
+                return "Не получилось: модель " + target.title + " не настроена на сервере. По-прежнему отвечает " + current.title + ".";
             }
             if (current == target) {
-                return "Модель " + target.title + " уже выбрана, ничего менять не нужно.";
+                return "Модель " + target.title + " уже выбрана.";
             }
             conv.provider = target;
-            System.out.println("Model switched: " + current.title + " -> " + target.title);
-            return "Готово: начиная со следующей реплики пользователю отвечает " + target.title + ".";
+            Log.info(who + ": модель ответа " + current.title + " -> " + target.title);
+            return "Готово, теперь отвечает " + target.title + ".";
         }
     }
 
-    private CompletableFuture<String> startAsk(Conversation conv) {
+    /**
+     * Спрашивает текущую модель по истории разговора (вопрос уже должен быть в истории).
+     * Вызывать под synchronized(conv). Ответ попадает в историю до того, как будущий результат станет виден.
+     */
+    private CompletableFuture<String> ask(String who, Conversation conv) {
         var snapshot = conv.snapshot();
         int generation = conv.generation;
-        ClaudeService model = models.get(providerOf(conv));
-        CompletableFuture<String> f = CompletableFuture.supplyAsync(() -> {
-            ModelSwitchTool.CURRENT.set(target -> switchModel(conv, generation, target));
+        Provider provider = providerOf(conv);
+        ClaudeService model = models.get(provider);
+        Log.info(who + ": спрашиваем " + provider.title + ", реплик в истории: " + snapshot.size());
+        long started = System.nanoTime();
+        return CompletableFuture.supplyAsync(() -> {
+            ModelSwitchTool.CURRENT.set(target -> switchModel(who, conv, generation, target));
             try {
                 return model.ask(snapshot);
             } finally {
                 ModelSwitchTool.CURRENT.remove();
             }
-        }, EXECUTOR);
-        conv.pending = f;
-        f.whenComplete((text, err) -> {
+        }, EXECUTOR).handle((text, err) -> {
+            long ms = (System.nanoTime() - started) / 1_000_000;
             synchronized (conv) {
-                if (conv.generation != generation) {
-                    return; // контекст сбросили, пока думали
-                }
-                if (err == null) {
-                    conv.addAssistant(text);
-                } else if (!conv.history.isEmpty()) {
-                    conv.history.remove(conv.history.size() - 1); // убрать вопрос без ответа
+                if (conv.generation == generation) {
+                    if (err == null) {
+                        conv.addAssistant(text);
+                    } else if (!conv.history.isEmpty()) {
+                        conv.history.remove(conv.history.size() - 1); // убрать вопрос без ответа
+                    }
                 }
             }
+            if (err != null) {
+                Log.error(who + ": " + provider.title + " упала через " + ms + " мс", err);
+                throw err instanceof CompletionException ce ? ce : new CompletionException(err);
+            }
+            Log.info(who + ": " + provider.title + " ответила за " + ms + " мс, символов: " + text.length());
+            return text;
         });
-        return f;
+    }
+
+    /**
+     * Ставит вопрос в очередь за ещё не прозвучавшим ответом: дожидаемся его, спрашиваем модель
+     * (уже ту, что выбрана к этому моменту) и отдаём оба ответа подряд.
+     */
+    private CompletableFuture<String> enqueue(String who, Conversation conv, CompletableFuture<String> previous, String question) {
+        int generation = conv.generation;
+        return previous.handle((text, err) -> err == null ? text : "").thenCompose(previousText -> {
+            synchronized (conv) {
+                if (conv.generation != generation) {
+                    return CompletableFuture.completedFuture(""); // контекст сбросили, пока ждали
+                }
+                conv.addUser(question);
+                CompletableFuture<String> next = ask(who, conv);
+                return previousText.isBlank() ? next : next.thenApply(text -> previousText + "\n" + text);
+            }
+        });
     }
 
     private static String nextChunk(Conversation conv) {
