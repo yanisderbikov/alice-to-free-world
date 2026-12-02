@@ -39,8 +39,8 @@ public class AliceHandler {
 
     private final Map<Provider, ChatService> models;
     private final Provider defaultProvider;
-    private final long waitMs = Long.parseLong(Env.get("ALICE_WAIT_MS", "3500"));
-    private final long thinkPauseMs = Long.parseLong(Env.get("ALICE_THINK_PAUSE_MS", "2000"));
+    private final long waitMs = AppProperties.getLong("alice.wait-ms");
+    private final long thinkPauseMs = AppProperties.getLong("alice.think-pause-ms");
     private final Map<String, Conversation> conversations = new ConcurrentHashMap<>();
 
     public AliceHandler(Map<Provider, ChatService> models, Provider defaultProvider) {

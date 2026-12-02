@@ -37,18 +37,18 @@ public class AirQualityTools implements ToolSet {
 
     /** @return null, если фича выключена (AIR_QUALITY_ENABLED, по умолчанию false) или не задан IQAIR_API_KEY */
     public static AirQualityTools fromEnv() {
-        if (!Boolean.parseBoolean(Env.get("AIR_QUALITY_ENABLED", "false").trim())) {
+        if (!AppProperties.getBoolean("air-quality.enabled")) {
             return null;
         }
-        String key = Env.get("IQAIR_API_KEY", null);
+        String key = AppProperties.get("air-quality.api-key");
         if (key == null) {
             System.err.println("AIR_QUALITY_ENABLED=true, но IQAIR_API_KEY не задан — инструменты качества воздуха выключены");
             return null;
         }
         return new AirQualityTools(
-                new IqAirClient(Env.get("IQAIR_BASE_URL", "https://api.airvisual.com/v2"), key),
-                Env.get("AIR_DEFAULT_LAT", null),
-                Env.get("AIR_DEFAULT_LON", null));
+                new IqAirClient(AppProperties.get("air-quality.base-url"), key),
+                AppProperties.get("air-quality.default-lat"),
+                AppProperties.get("air-quality.default-lon"));
     }
 
     @Tool("Качество воздуха дома у пользователя, по заранее заданным координатам. "

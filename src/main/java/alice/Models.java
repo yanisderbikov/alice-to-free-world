@@ -25,10 +25,10 @@ final class Models {
         tools.add(new ModelSwitchTool());
 
         Map<Provider, ChatService> models = new EnumMap<>(Provider.class);
-        if (Env.get("ANTHROPIC_API_KEY", null) != null) {
+        if (AppProperties.get("claude.api-key") != null) {
             models.put(Provider.CLAUDE, new ChatService(ChatService.anthropicModel(), Provider.CLAUDE, tools));
         }
-        if (Env.get("OPENAI_API_KEY", null) != null) {
+        if (AppProperties.get("openai.api-key") != null) {
             models.put(Provider.CHATGPT, new ChatService(openAiModel(), Provider.CHATGPT, tools));
         }
         if (models.isEmpty()) {
@@ -39,7 +39,7 @@ final class Models {
 
     /** Модель по умолчанию: DEFAULT_MODEL (claude | chatgpt), если она настроена, иначе первая доступная. */
     static Provider defaultProvider(Map<Provider, ChatService> models) {
-        return Provider.byId(Env.get("DEFAULT_MODEL", Provider.CLAUDE.id))
+        return Provider.byId(AppProperties.get("model.default"))
                 .filter(models::containsKey)
                 .orElseGet(() -> models.keySet().iterator().next());
     }
@@ -50,11 +50,11 @@ final class Models {
      */
     private static ChatModel openAiModel() {
         var builder = OpenAiResponsesChatModel.builder()
-                .apiKey(System.getenv("OPENAI_API_KEY"))
-                .modelName(Env.get("OPENAI_MODEL", "gpt-6-luna"))
-                .maxOutputTokens(Integer.parseInt(Env.get("OPENAI_MAX_TOKENS", "4000")))
-                .reasoningEffort(Env.get("OPENAI_EFFORT", "low"));
-        String baseUrl = Env.get("OPENAI_BASE_URL", null);
+                .apiKey(AppProperties.get("openai.api-key"))
+                .modelName(AppProperties.get("openai.model"))
+                .maxOutputTokens(AppProperties.getInt("openai.max-tokens"))
+                .reasoningEffort(AppProperties.get("openai.effort"));
+        String baseUrl = AppProperties.get("openai.base-url");
         if (baseUrl != null) {
             builder.baseUrl(baseUrl);
         }

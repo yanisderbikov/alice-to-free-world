@@ -15,6 +15,7 @@ import dev.langchain4j.service.tool.DefaultToolExecutor;
 
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.format.TextStyle;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -68,18 +69,18 @@ public class ChatService {
 
     /** Системный промпт с сегодняшней датой — без неё модель не переведёт «через две недели» в даты. */
     private SystemMessage systemMessage() {
-        LocalDate today = LocalDate.now(Env.zone());
+        LocalDate today = LocalDate.now(ZoneId.of(AppProperties.get("alice.timezone")));
         return SystemMessage.from(systemPrompt + "Сегодня " + today + ", "
                 + today.getDayOfWeek().getDisplayName(TextStyle.FULL, Locale.forLanguageTag("ru")) + ".\n");
     }
 
     static ChatModel anthropicModel() {
         return AnthropicChatModel.builder()
-                .baseUrl(Env.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com/v1/"))
-                .apiKey(System.getenv("ANTHROPIC_API_KEY"))
-                .modelName(Env.get("CLAUDE_MODEL", "claude-opus-5-5"))
-                .maxTokens(Integer.parseInt(Env.get("CLAUDE_MAX_TOKENS", "4000")))
-                .customParameters(Map.of("output_config", Map.of("effort", Env.get("CLAUDE_EFFORT", "low"))))
+                .baseUrl(AppProperties.get("claude.base-url"))
+                .apiKey(AppProperties.get("claude.api-key"))
+                .modelName(AppProperties.get("claude.model"))
+                .maxTokens(AppProperties.getInt("claude.max-tokens"))
+                .customParameters(Map.of("output_config", Map.of("effort", AppProperties.get("claude.effort"))))
                 .timeout(Duration.ofSeconds(120))
                 .build();
     }

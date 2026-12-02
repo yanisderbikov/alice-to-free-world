@@ -49,21 +49,21 @@ public class FlightTools implements ToolSet {
 
     /** @return null, если не задан AVIASALES_API_KEY или фича выключена (AVIASALES_ENABLED=false) */
     public static FlightTools fromEnv() {
-        if (!Boolean.parseBoolean(Env.get("AVIASALES_ENABLED", "true").trim())) {
+        if (!AppProperties.getBoolean("aviasales.enabled")) {
             return null;
         }
-        String token = Env.get("AVIASALES_API_KEY", null);
+        String token = AppProperties.get("aviasales.api-key");
         if (token == null) {
             return null;
         }
         return new FlightTools(
                 new AviasalesClient(
-                        Env.get("AVIASALES_BASE_URL", "https://api.travelpayouts.com"),
-                        Env.get("AVIASALES_PLACES_URL", "https://autocomplete.travelpayouts.com"),
+                        AppProperties.get("aviasales.base-url"),
+                        AppProperties.get("aviasales.places-url"),
                         token.trim(),
-                        Env.get("AVIASALES_CURRENCY", "rub")),
-                Env.zone(),
-                Integer.parseInt(Env.get("AVIASALES_DEFAULT_DAYS", "60")));
+                        AppProperties.get("aviasales.currency")),
+                ZoneId.of(AppProperties.get("alice.timezone")),
+                AppProperties.getInt("aviasales.default-days"));
     }
 
     @Tool("Самые дешёвые авиабилеты в одну сторону между двумя городами по данным Aviasales. "
