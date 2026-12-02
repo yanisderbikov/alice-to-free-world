@@ -18,9 +18,9 @@ import java.util.Locale;
 import java.util.Map;
 
 /** Инструмент LangChain4j: самые дешёвые авиабилеты по данным Aviasales. */
-public class FlightTools {
+public class FlightTools implements ToolSet {
 
-    static final String PROMPT = """
+    private static final String PROMPT = """
             Авиабилеты:
             - Цены на билеты узнавай только через findCheapestFlights, не отвечай по памяти. Если не назван город вылета или прилёта, переспроси.
             - Если период не назван («сколько стоит билет из Москвы в Сочи»), не передавай даты: инструмент сам ищет на два месяца вперёд. Назови две-три самые дешёвые даты с ценами.
@@ -42,23 +42,28 @@ public class FlightTools {
         this.defaultDays = defaultDays;
     }
 
+    @Override
+    public String prompt(Provider self) {
+        return PROMPT;
+    }
+
     /** @return null, если не задан AVIASALES_API_KEY или фича выключена (AVIASALES_ENABLED=false) */
     public static FlightTools fromEnv() {
-        if (!Boolean.parseBoolean(ClaudeService.env("AVIASALES_ENABLED", "true").trim())) {
+        if (!Boolean.parseBoolean(Env.get("AVIASALES_ENABLED", "true").trim())) {
             return null;
         }
-        String token = ClaudeService.env("AVIASALES_API_KEY", null);
+        String token = Env.get("AVIASALES_API_KEY", null);
         if (token == null) {
             return null;
         }
         return new FlightTools(
                 new AviasalesClient(
-                        ClaudeService.env("AVIASALES_BASE_URL", "https://api.travelpayouts.com"),
-                        ClaudeService.env("AVIASALES_PLACES_URL", "https://autocomplete.travelpayouts.com"),
+                        Env.get("AVIASALES_BASE_URL", "https://api.travelpayouts.com"),
+                        Env.get("AVIASALES_PLACES_URL", "https://autocomplete.travelpayouts.com"),
                         token.trim(),
-                        ClaudeService.env("AVIASALES_CURRENCY", "rub")),
-                ClaudeService.zone(),
-                Integer.parseInt(ClaudeService.env("AVIASALES_DEFAULT_DAYS", "60")));
+                        Env.get("AVIASALES_CURRENCY", "rub")),
+                Env.zone(),
+                Integer.parseInt(Env.get("AVIASALES_DEFAULT_DAYS", "60")));
     }
 
     @Tool("Самые дешёвые авиабилеты в одну сторону между двумя городами по данным Aviasales. "

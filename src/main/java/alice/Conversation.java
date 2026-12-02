@@ -12,7 +12,7 @@ import java.util.concurrent.CompletableFuture;
 
 /** Состояние диалога одного пользователя колонки. Доступ — под synchronized(this). */
 public class Conversation {
-    private static final int MAX_MESSAGES = Integer.parseInt(ClaudeService.env("HISTORY_MAX_MESSAGES", "40"));
+    private static final int MAX_MESSAGES = Integer.parseInt(Env.get("HISTORY_MAX_MESSAGES", "40"));
 
     final List<ChatMessage> history = new ArrayList<>();
     /** Модель ответа, выбранная пользователем; null — модель по умолчанию. Сброс контекста выбор не трогает. */

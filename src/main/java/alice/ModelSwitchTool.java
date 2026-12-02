@@ -8,7 +8,7 @@ import dev.langchain4j.agent.tool.Tool;
  * Сам объект общий для всех разговоров; чей разговор переключать, он узнаёт из {@link #CURRENT},
  * который AliceHandler выставляет на время обращения к модели (инструменты выполняются в том же потоке).
  */
-public class ModelSwitchTool {
+public class ModelSwitchTool implements ToolSet {
 
     interface Switcher {
         /** @return готовая фраза, которую навык произнесёт пользователю */
@@ -20,7 +20,8 @@ public class ModelSwitchTool {
 
     static final ThreadLocal<Switcher> CURRENT = new ThreadLocal<>();
 
-    static String prompt(Provider self) {
+    @Override
+    public String prompt(Provider self) {
         return """
                 Модель ответа:
                 - Сейчас пользователю отвечаешь ты, модель %s. Часть предыдущих ответов в разговоре могла дать другая модель — это нормально.

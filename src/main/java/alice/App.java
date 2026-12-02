@@ -16,7 +16,7 @@ public class App {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     public static void main(String[] args) throws IOException {
-        int port = Integer.parseInt(ClaudeService.env("PORT", "8080"));
+        int port = Integer.parseInt(Env.get("PORT", "8080"));
         String skillId = System.getenv("ALICE_SKILL_ID"); // опционально: принимать запросы только от своего навыка
         var models = Models.fromEnv();
         Provider defaultProvider = Models.defaultProvider(models);

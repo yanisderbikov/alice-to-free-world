@@ -15,7 +15,6 @@ import dev.langchain4j.service.tool.DefaultToolExecutor;
 
 import java.time.Duration;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.time.format.TextStyle;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -24,7 +23,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /** Обёртка над LangChain4j: история диалога на вход, текст ответа на выход. По пути модель может вызывать инструменты. */
-public class ClaudeService {
+public class ChatService {
 
     static final String SYSTEM_PROMPT = """
             Ты голосовой ассистент, который отвечает через умную колонку. Твой ответ будет прочитан вслух синтезатором речи.
@@ -38,13 +37,6 @@ public class ClaudeService {
             - Помни весь предыдущий разговор и опирайся на него.
             """;
 
-    static final String AIR_PROMPT = """
-            Качество воздуха узнавай только через инструменты, не отвечай по памяти:
-            - Если город или место не названы, вызови airQualityAtHome.
-            - Если город назван, найди его точное название через listCities (страну и регион при необходимости уточни через listCountries и listStates) и затем вызови airQualityInCity.
-            - В ответе назови индекс, объясни словами, насколько это хорошо или плохо, и коротко посоветуй, что делать. На такие вопросы отвечай кратко, в два-три предложения.
-            """;
-
     /** Предел кругов «модель → инструменты», чтобы не зациклиться. */
     private static final int MAX_TOOL_ROUNDS = 8;
 
@@ -52,63 +44,42 @@ public class ClaudeService {
     /** Как называть модель в логах. */
     private final String label;
     /** Имя инструмента → объект, у которого его вызывать. */
-    private final Map<String, Object> toolOwners = new HashMap<>();
+    private final Map<String, ToolSet> toolOwners = new HashMap<>();
     private final List<ToolSpecification> toolSpecifications = new ArrayList<>();
     private final String systemPrompt;
 
-    public ClaudeService() {
-        this(anthropicModel(), AirQualityTools.fromEnv());
-    }
-
-    ClaudeService(ChatModel model, Object tools) {
-        this(model, null, tools == null ? List.of() : List.of(tools));
-    }
-
     /**
-     * @param self  какая это модель ответа (Claude или ChatGPT — класс обслуживает обе); null — модель не знает о переключении
-     * @param tools объекты с методами @Tool
+     * @param self  какая это модель ответа (Claude или ChatGPT — класс обслуживает обе)
+     * @param tools наборы инструментов; каждый сам добавляет в системный промпт свою инструкцию
      */
-    ClaudeService(ChatModel model, Provider self, List<Object> tools) {
+    ChatService(ChatModel model, Provider self, List<ToolSet> tools) {
         this.model = model;
-        this.label = self == null ? "model" : self.title;
+        this.label = self.title;
         StringBuilder prompt = new StringBuilder(SYSTEM_PROMPT);
-        for (Object owner : tools) {
+        for (ToolSet owner : tools) {
             for (ToolSpecification spec : ToolSpecifications.toolSpecificationsFrom(owner)) {
                 toolSpecifications.add(spec);
                 toolOwners.put(spec.name(), owner);
             }
-            if (owner instanceof AirQualityTools) {
-                prompt.append(AIR_PROMPT);
-            }
-            if (owner instanceof FlightTools) {
-                prompt.append(FlightTools.PROMPT);
-            }
-        }
-        if (self != null) {
-            prompt.append(ModelSwitchTool.prompt(self));
+            prompt.append(owner.prompt(self));
         }
         this.systemPrompt = prompt.toString();
     }
 
-    /** Часовой пояс пользователя: от него считаются «сегодня», «через две недели» и т. п. */
-    static ZoneId zone() {
-        return ZoneId.of(env("TIMEZONE", "Europe/Moscow"));
-    }
-
     /** Системный промпт с сегодняшней датой — без неё модель не переведёт «через две недели» в даты. */
     private SystemMessage systemMessage() {
-        LocalDate today = LocalDate.now(zone());
+        LocalDate today = LocalDate.now(Env.zone());
         return SystemMessage.from(systemPrompt + "Сегодня " + today + ", "
                 + today.getDayOfWeek().getDisplayName(TextStyle.FULL, Locale.forLanguageTag("ru")) + ".\n");
     }
 
     static ChatModel anthropicModel() {
         return AnthropicChatModel.builder()
-                .baseUrl(env("ANTHROPIC_BASE_URL", "https://api.anthropic.com/v1/"))
+                .baseUrl(Env.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com/v1/"))
                 .apiKey(System.getenv("ANTHROPIC_API_KEY"))
-                .modelName(env("CLAUDE_MODEL", "claude-opus-5-5"))
-                .maxTokens(Integer.parseInt(env("CLAUDE_MAX_TOKENS", "4000")))
-                .customParameters(Map.of("output_config", Map.of("effort", env("CLAUDE_EFFORT", "low"))))
+                .modelName(Env.get("CLAUDE_MODEL", "claude-opus-5-5"))
+                .maxTokens(Integer.parseInt(Env.get("CLAUDE_MAX_TOKENS", "4000")))
+                .customParameters(Map.of("output_config", Map.of("effort", Env.get("CLAUDE_EFFORT", "low"))))
                 .timeout(Duration.ofSeconds(120))
                 .build();
     }
@@ -153,7 +124,7 @@ public class ClaudeService {
 
     private String execute(ToolExecutionRequest call) {
         try {
-            Object owner = toolOwners.get(call.name());
+            ToolSet owner = toolOwners.get(call.name());
             if (owner == null) {
                 return "Ошибка: неизвестный инструмент " + call.name();
             }
@@ -179,8 +150,4 @@ public class ClaudeService {
         return s == null || s.length() <= 200 ? s : s.substring(0, 200) + "…";
     }
 
-    static String env(String name, String def) {
-        String v = System.getenv(name);
-        return v == null || v.isBlank() ? def : v;
-    }
 }
