@@ -18,6 +18,10 @@ final class Models {
         if (air != null) {
             tools.add(air);
         }
+        FlightTools flights = FlightTools.fromEnv();
+        if (flights != null) {
+            tools.add(flights);
+        }
         tools.add(new ModelSwitchTool());
 
         Map<Provider, ClaudeService> models = new EnumMap<>(Provider.class);

@@ -14,9 +14,13 @@ import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.service.tool.DefaultToolExecutor;
 
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.TextStyle;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /** Обёртка над LangChain4j: история диалога на вход, текст ответа на выход. По пути модель может вызывать инструменты. */
@@ -50,7 +54,7 @@ public class ClaudeService {
     /** Имя инструмента → объект, у которого его вызывать. */
     private final Map<String, Object> toolOwners = new HashMap<>();
     private final List<ToolSpecification> toolSpecifications = new ArrayList<>();
-    private final SystemMessage systemMessage;
+    private final String systemPrompt;
 
     public ClaudeService() {
         this(anthropicModel(), AirQualityTools.fromEnv());
@@ -76,11 +80,26 @@ public class ClaudeService {
             if (owner instanceof AirQualityTools) {
                 prompt.append(AIR_PROMPT);
             }
+            if (owner instanceof FlightTools) {
+                prompt.append(FlightTools.PROMPT);
+            }
         }
         if (self != null) {
             prompt.append(ModelSwitchTool.prompt(self));
         }
-        this.systemMessage = SystemMessage.from(prompt.toString());
+        this.systemPrompt = prompt.toString();
+    }
+
+    /** Часовой пояс пользователя: от него считаются «сегодня», «через две недели» и т. п. */
+    static ZoneId zone() {
+        return ZoneId.of(env("TIMEZONE", "Europe/Moscow"));
+    }
+
+    /** Системный промпт с сегодняшней датой — без неё модель не переведёт «через две недели» в даты. */
+    private SystemMessage systemMessage() {
+        LocalDate today = LocalDate.now(zone());
+        return SystemMessage.from(systemPrompt + "Сегодня " + today + ", "
+                + today.getDayOfWeek().getDisplayName(TextStyle.FULL, Locale.forLanguageTag("ru")) + ".\n");
     }
 
     static ChatModel anthropicModel() {
@@ -96,7 +115,7 @@ public class ClaudeService {
 
     public String ask(List<ChatMessage> history) {
         List<ChatMessage> messages = new ArrayList<>(history.size() + 1);
-        messages.add(systemMessage);
+        messages.add(systemMessage());
         messages.addAll(history);
 
         for (int round = 0; round < MAX_TOOL_ROUNDS; round++) {
