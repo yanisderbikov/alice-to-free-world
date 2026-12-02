@@ -12,20 +12,24 @@ import java.util.Map;
 final class Models {
     private Models() {}
 
-    static Map<Provider, ClaudeService> fromEnv() {
-        List<Object> tools = new ArrayList<>();
+    static Map<Provider, ChatService> fromEnv() {
+        List<ToolSet> tools = new ArrayList<>();
         AirQualityTools air = AirQualityTools.fromEnv();
         if (air != null) {
             tools.add(air);
         }
+        FlightTools flights = FlightTools.fromEnv();
+        if (flights != null) {
+            tools.add(flights);
+        }
         tools.add(new ModelSwitchTool());
 
-        Map<Provider, ClaudeService> models = new EnumMap<>(Provider.class);
-        if (ClaudeService.env("ANTHROPIC_API_KEY", null) != null) {
-            models.put(Provider.CLAUDE, new ClaudeService(ClaudeService.anthropicModel(), Provider.CLAUDE, tools));
+        Map<Provider, ChatService> models = new EnumMap<>(Provider.class);
+        if (AppProperties.get("claude.api-key") != null) {
+            models.put(Provider.CLAUDE, new ChatService(ChatService.anthropicModel(), Provider.CLAUDE, tools));
         }
-        if (ClaudeService.env("OPENAI_API_KEY", null) != null) {
-            models.put(Provider.CHATGPT, new ClaudeService(openAiModel(), Provider.CHATGPT, tools));
+        if (AppProperties.get("openai.api-key") != null) {
+            models.put(Provider.CHATGPT, new ChatService(openAiModel(), Provider.CHATGPT, tools));
         }
         if (models.isEmpty()) {
             throw new IllegalStateException("Не задан ни ANTHROPIC_API_KEY, ни OPENAI_API_KEY");
@@ -34,8 +38,8 @@ final class Models {
     }
 
     /** Модель по умолчанию: DEFAULT_MODEL (claude | chatgpt), если она настроена, иначе первая доступная. */
-    static Provider defaultProvider(Map<Provider, ClaudeService> models) {
-        return Provider.byId(ClaudeService.env("DEFAULT_MODEL", Provider.CLAUDE.id))
+    static Provider defaultProvider(Map<Provider, ChatService> models) {
+        return Provider.byId(AppProperties.get("model.default"))
                 .filter(models::containsKey)
                 .orElseGet(() -> models.keySet().iterator().next());
     }
@@ -46,11 +50,11 @@ final class Models {
      */
     private static ChatModel openAiModel() {
         var builder = OpenAiResponsesChatModel.builder()
-                .apiKey(System.getenv("OPENAI_API_KEY"))
-                .modelName(ClaudeService.env("OPENAI_MODEL", "gpt-6-luna"))
-                .maxOutputTokens(Integer.parseInt(ClaudeService.env("OPENAI_MAX_TOKENS", "4000")))
-                .reasoningEffort(ClaudeService.env("OPENAI_EFFORT", "low"));
-        String baseUrl = ClaudeService.env("OPENAI_BASE_URL", null);
+                .apiKey(AppProperties.get("openai.api-key"))
+                .modelName(AppProperties.get("openai.model"))
+                .maxOutputTokens(AppProperties.getInt("openai.max-tokens"))
+                .reasoningEffort(AppProperties.get("openai.effort"));
+        String baseUrl = AppProperties.get("openai.base-url");
         if (baseUrl != null) {
             builder.baseUrl(baseUrl);
         }

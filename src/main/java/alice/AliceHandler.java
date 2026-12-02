@@ -37,13 +37,13 @@ public class AliceHandler {
         }
     }
 
-    private final Map<Provider, ClaudeService> models;
+    private final Map<Provider, ChatService> models;
     private final Provider defaultProvider;
-    private final long waitMs = Long.parseLong(ClaudeService.env("ALICE_WAIT_MS", "3500"));
-    private final long thinkPauseMs = Long.parseLong(ClaudeService.env("ALICE_THINK_PAUSE_MS", "2000"));
+    private final long waitMs = AppProperties.getLong("alice.wait-ms");
+    private final long thinkPauseMs = AppProperties.getLong("alice.think-pause-ms");
     private final Map<String, Conversation> conversations = new ConcurrentHashMap<>();
 
-    public AliceHandler(Map<Provider, ClaudeService> models, Provider defaultProvider) {
+    public AliceHandler(Map<Provider, ChatService> models, Provider defaultProvider) {
         this.models = models;
         this.defaultProvider = defaultProvider;
     }
@@ -169,7 +169,7 @@ public class AliceHandler {
         var snapshot = conv.snapshot();
         int generation = conv.generation;
         Provider provider = providerOf(conv);
-        ClaudeService model = models.get(provider);
+        ChatService model = models.get(provider);
         Log.info(who + ": спрашиваем " + provider.title + ", реплик в истории: " + snapshot.size());
         long started = System.nanoTime();
         return CompletableFuture.supplyAsync(() -> {

@@ -8,7 +8,14 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Инструменты LangChain4j для вопросов о качестве воздуха (данные IQAir). */
-public class AirQualityTools {
+public class AirQualityTools implements ToolSet {
+    private static final String PROMPT = """
+            Качество воздуха узнавай только через инструменты, не отвечай по памяти:
+            - Если город или место не названы, вызови airQualityAtHome.
+            - Если город назван, найди его точное название через listCities (страну и регион при необходимости уточни через listCountries и listStates) и затем вызови airQualityInCity.
+            - В ответе назови индекс, объясни словами, насколько это хорошо или плохо, и коротко посоветуй, что делать. На такие вопросы отвечай кратко, в два-три предложения.
+            """;
+
     private static final String RESULT_HINT = " Ответ: aqius — индекс качества воздуха по шкале США, "
             + "mainus — главный загрязнитель (p2 — PM2.5, p1 — PM10, o3 — озон, n2 — диоксид азота, s2 — диоксид серы, co — угарный газ), "
             + "tp — температура в °C, hu — влажность в %, ws — ветер в м/с.";
@@ -23,20 +30,25 @@ public class AirQualityTools {
         this.defaultLon = defaultLon;
     }
 
+    @Override
+    public String prompt(Provider self) {
+        return PROMPT;
+    }
+
     /** @return null, если фича выключена (AIR_QUALITY_ENABLED, по умолчанию false) или не задан IQAIR_API_KEY */
     public static AirQualityTools fromEnv() {
-        if (!Boolean.parseBoolean(ClaudeService.env("AIR_QUALITY_ENABLED", "false").trim())) {
+        if (!AppProperties.getBoolean("air-quality.enabled")) {
             return null;
         }
-        String key = ClaudeService.env("IQAIR_API_KEY", null);
+        String key = AppProperties.get("air-quality.api-key");
         if (key == null) {
             System.err.println("AIR_QUALITY_ENABLED=true, но IQAIR_API_KEY не задан — инструменты качества воздуха выключены");
             return null;
         }
         return new AirQualityTools(
-                new IqAirClient(ClaudeService.env("IQAIR_BASE_URL", "https://api.airvisual.com/v2"), key),
-                ClaudeService.env("AIR_DEFAULT_LAT", null),
-                ClaudeService.env("AIR_DEFAULT_LON", null));
+                new IqAirClient(AppProperties.get("air-quality.base-url"), key),
+                AppProperties.get("air-quality.default-lat"),
+                AppProperties.get("air-quality.default-lon"));
     }
 
     @Tool("Качество воздуха дома у пользователя, по заранее заданным координатам. "
